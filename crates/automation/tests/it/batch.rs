@@ -386,7 +386,10 @@ fn dry_run_with_mirror_creates_no_folders_and_plans_copies_under_their_own_names
     std::fs::write(dir.path().join("input/a.pdf"), pdf()).unwrap();
     std::fs::write(dir.path().join("input/notes.txt"), "plain").unwrap();
     let mut auto = Automation::new().with_root(dir.path()).unwrap();
-    let report = result(&mut auto, json!({"paths":["input"],"steps":["optimize"],"out_dir":"out","mirror":true,"dry_run":true}));
+    let report = result(
+        &mut auto,
+        json!({"paths":["input"],"steps":["redact"],"redact_words":["zanzibar"],"out_dir":"out","recursive":true,"mirror":true,"dry_run":true}),
+    );
     assert_eq!(report["failed"], 0, "{report}");
     assert!(!dir.path().join("out").exists(), "a dry run makes no folder: {report}");
     let outputs: Vec<&str> = report["files"].as_array().unwrap().iter().filter_map(|f| f["output"].as_str()).collect();

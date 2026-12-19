@@ -461,7 +461,9 @@ impl Automation {
         }
         lines.push(format!("completed: {completed}, copied: {copied}, failed: {failed_count}, skipped: {skipped}"));
         let log = lines.join("\n");
-        Ok(json!({"dry_run":dry_run,"out_dir":out.to_string_lossy(),"completed":completed,"copied":copied,"failed":failed_count,"skipped":skipped,"stopped":stopped,"files":files,"log":log}))
+        Ok(
+            json!({"dry_run":dry_run,"out_dir":out.to_string_lossy(),"completed":completed,"copied":copied,"failed":failed_count,"skipped":skipped,"stopped":stopped,"files":files,"log":log}),
+        )
     }
 }
 
@@ -635,6 +637,10 @@ mod tests {
             images: optimize::ImageSettings::REDUCE,
             mono: optimize::MonoSettings::REDUCE,
             ocr: ocr::OcrSettings::default(),
+            words: Vec::new(),
+            case_sensitive: false,
+            whole_words: false,
+            mirror: false,
             javascript: false,
         };
 
