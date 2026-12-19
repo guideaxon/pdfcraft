@@ -12,8 +12,16 @@ use craft::update::updater::{Action, Status};
 
 use crate::PdfCraftApp;
 
-/// Where every PdfCraft release is listed.
-pub const RELEASES_PAGE: &str = "https://github.com/storytold/pdfcraft/releases";
+/// Where this fork's releases are listed (the web build's "Check for updates" opens it).
+pub const RELEASES_PAGE: &str = "https://github.com/guideaxon/pdfcraft/releases";
+
+/// The release source the desktop app uses in this fork: it never asks upstream's GitHub (or
+/// anywhere else) for a release, so no update of upstream's binary can be offered or installed.
+/// Help ▸ Check for updates reports the reason. See `docs/fork-history.md`.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn no_upstream_source() -> crate::UpdateSource {
+    std::sync::Arc::new(|| Err(craft::update::CheckError::from("Updates are turned off in this fork. It never contacts upstream's release channel.")))
+}
 
 impl PdfCraftApp {
     /// Whether the app asks for a newer release on its first frame (off until the desktop app turns it on).

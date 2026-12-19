@@ -114,7 +114,8 @@ impl AppServices {
         {
             let clipboard = Clipboard::new(craft::platform::clipboard::SystemClipboard::new());
             let watch = craft::platform::watch::FileWatch::new(wake.clone());
-            Self::new(wake, clipboard, recovery::prepare_platform_recovery_dir(), None, intake, watch)
+            // This fork never asks upstream for a release: the source answers "turned off" and touches no network.
+            Self::new(wake, clipboard, recovery::prepare_platform_recovery_dir(), Some(crate::platform::updates::no_upstream_source()), intake, watch)
         }
         #[cfg(target_arch = "wasm32")]
         {
