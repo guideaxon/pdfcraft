@@ -3,6 +3,7 @@
 use std::process::ExitCode;
 
 mod assets;
+mod browser_deps;
 mod corpus;
 mod demo_pdf;
 mod fuzz;
@@ -21,10 +22,11 @@ const COMMANDS: &[(&str, &str, Command)] = &[
     ("version", "Print the workspace version, or `version set X.Y.Z[-pre]` to change it and refresh Cargo.lock", version_cmd),
     ("layers", "Enforce the crate dependency layering (plan/architecture.md §3)", gates::layers),
     ("wasm", "cargo check --target wasm32-unknown-unknown for every crate below L8, in one call", gates::wasm),
+    ("browser-deps", "Fail on browser-driving/embedding crates in Cargo.lock and tracked JS package tooling", browser_deps::run),
     ("deny", "Dependency licences, bans, sources and advisories (deny.toml; needs cargo-deny)", gates::deny),
     (
         "ci",
-        "fmt --check, clippy -D warnings, the CLI without default features, test, i18n-report, layers, wasm, license-check, deny, parity (stops at first failure)",
+        "fmt --check, clippy -D warnings, the CLI without default features, test, i18n-report, layers, browser-deps, wasm, license-check, deny, parity (stops at first failure)",
         gates::ci,
     ),
     ("test", "Workspace tests: cargo nextest (cargo test when it is missing), then doctests", gates::test),
@@ -48,7 +50,7 @@ const COMMANDS: &[(&str, &str, Command)] = &[
     ),
     ("screenshots", "Regenerate the README screenshots in docs/images/ and their ATTRIBUTION entries", screenshots::run),
     ("models", "Fetch the OCR models (ATTRIBUTION.toml kind = \"model\") into assets/models/, verified by SHA-256", assets::models),
-    ("demo-pdf", "Build dist/demo/pdfcraft-showcase.pdf (needs Google Chrome or Chromium)", demo_pdf::run),
+    ("demo-pdf", "Build dist/demo/pdfcraft-showcase.pdf (needs a current Google Chrome, Chromium or Edge)", demo_pdf::run),
 ];
 
 fn version_cmd(args: &[String]) -> anyhow::Result<()> {

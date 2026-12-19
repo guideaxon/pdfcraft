@@ -17,15 +17,17 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
-const USAGE: &str = "Usage: cargo xtask demo-pdf [--chrome <path>] [--out <file.pdf>]";
+const USAGE: &str = "Usage: cargo xtask demo-pdf [--chrome <path>] [--allow-old-chrome] [--out <file.pdf>]";
 
 pub fn run(args: &[String]) -> Result<()> {
     let mut chrome_override = None;
     let mut out_override = None;
+    let mut allow_old = false;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--chrome" => chrome_override = Some(PathBuf::from(it.next().context(USAGE)?)),
+            "--allow-old-chrome" => allow_old = true,
             "--out" => out_override = Some(PathBuf::from(it.next().context(USAGE)?)),
             "-h" | "--help" => {
                 println!("{USAGE}");
@@ -54,6 +56,11 @@ pub fn run(args: &[String]) -> Result<()> {
 
     let source = root.join("assets/demo/showcase.html");
     let html = fs::read_to_string(&source).with_context(|| format!("reading {}", source.display()))?;
+    // Only our own page is printed: no remote fetches (they would make headless Chrome browse).
+    let remote = remote_fetches(&html);
+    if !remote.is_empty() {
+        bail!("{} fetches remote resources, which the showcase build refuses: {}", source.display(), remote.join(", "));
+    }
     let html = html
         .replace("{{ASSETS}}", &file_url(&root.join("assets")))
         .replace("{{FONTS}}", &file_url(&fonts))
@@ -62,6 +69,7 @@ pub fn run(args: &[String]) -> Result<()> {
     fs::write(&html_path, html)?;
 
     let chrome = chrome::find(chrome_override.as_deref())?;
+    chrome::require_current(&chrome, allow_old)?;
     println!("demo-pdf: printing with {}", chrome.display());
     let raw = build.join("chrome.pdf");
     chrome::print_to_pdf(&chrome, &html_path, &raw, &build.join("chrome.log"))?;
@@ -92,6 +100,42 @@ fn repo_root() -> PathBuf {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let manifest = manifest.canonicalize().unwrap_or_else(|_| manifest.to_path_buf());
     manifest.parent().map(Path::to_path_buf).unwrap_or(manifest)
+}
+
+/// Remote resources that loading `html` would fetch: `src`/`<link href>`/`url()`/`@import`
+/// pointing at `http(s):` or a protocol-relative `//` URL, and `<script>`/`<iframe>`/`<object>`/
+/// `<embed>` tags. Plain `<a href>` links are not fetched and are fine. A coarse scan on purpose:
+/// an unusual spelling errs towards a false alarm, not a missed fetch.
+fn remote_fetches(html: &str) -> Vec<String> {
+    // ASCII lowercasing keeps every byte offset, and every needle below is ASCII, so the
+    // slices below fall on char boundaries.
+    let lower = html.to_ascii_lowercase();
+    let mut found = Vec::new();
+    for tag in ["<script", "<iframe", "<object", "<embed"] {
+        if lower.contains(tag) {
+            found.push(format!("{tag}> tag"));
+        }
+    }
+    let remote_at = |rest: &str| {
+        let rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '"' || c == '\'');
+        rest.starts_with("http:") || rest.starts_with("https:") || rest.starts_with("//")
+    };
+    for (needle, what) in [("src=", "src"), ("url(", "url()"), ("@import", "@import")] {
+        for (i, _) in lower.match_indices(needle) {
+            if lower.get(i + needle.len()..).is_some_and(remote_at) {
+                found.push(format!("{what} at byte {i}"));
+            }
+        }
+    }
+    for (i, _) in lower.match_indices("<link") {
+        let tag = lower.get(i..).and_then(|t| t.split('>').next()).unwrap_or_default();
+        if let Some(h) = tag.find("href=")
+            && tag.get(h + 5..).is_some_and(remote_at)
+        {
+            found.push(format!("<link href> at byte {i}"));
+        }
+    }
+    found
 }
 
 /// A `file://` URL for an absolute path, percent-encoding unsafe bytes.
@@ -195,6 +239,24 @@ fn foreign_fonts(doc: &lopdf::Document) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn showcase_source_fetches_nothing_remote() {
+        let html = fs::read_to_string(repo_root().join("assets/demo/showcase.html")).unwrap();
+        assert_eq!(remote_fetches(&html), Vec::<String>::new());
+    }
+
+    #[test]
+    fn remote_fetches_are_found_and_links_are_not() {
+        assert!(remote_fetches(r#"<a href="https://example.com/">x</a>"#).is_empty());
+        assert!(remote_fetches(r#"<img src="{{MANDELBROT_PNG}}"><div style="background:url(file:///a.png)">"#).is_empty());
+        assert!(!remote_fetches(r#"<img SRC="https://x.test/a.png">"#).is_empty());
+        assert!(!remote_fetches("<style>@import url('//x.test/a.css');</style>").is_empty());
+        assert!(!remote_fetches("<p style=\"background:url( 'http://x.test/a.png')\">").is_empty());
+        assert!(!remote_fetches(r#"<link rel="stylesheet" href="https://x.test/a.css">"#).is_empty());
+        assert!(!remote_fetches("<SCRIPT>1</SCRIPT>").is_empty());
+        assert!(remote_fetches("<p>é ü src=").is_empty());
+    }
 
     /// On Windows `canonicalize` returns a verbatim `\?\C:\...` path; the URL must not carry the
     /// `//?/` prefix over (regression test for `file:////?/C:/...`, which Chrome prints as one

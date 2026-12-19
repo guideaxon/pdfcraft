@@ -15,6 +15,10 @@ const OPTIONS: &[OptionSpec] = &[
     OptionSpec { name: "--dpi", takes_value: true },
     OptionSpec { name: "--language", takes_value: true },
     OptionSpec { name: "--ocr-all-pages", takes_value: false },
+    OptionSpec { name: "--redact", takes_value: true },
+    OptionSpec { name: "--case-sensitive", takes_value: false },
+    OptionSpec { name: "--whole-words", takes_value: false },
+    OptionSpec { name: "--mirror", takes_value: false },
 ];
 
 pub(super) fn run(args: &[String]) -> Result<(), CliError> {
@@ -38,10 +42,22 @@ pub(super) fn run(args: &[String]) -> Result<(), CliError> {
         }
         i += 1;
     }
-    let steps: Vec<_> = flag(args, "--steps").ok_or("batch: missing --steps (convert, ocr, optimize)")?.split(',').collect();
-    let out = flag(args, "--out-dir").ok_or("batch: missing --out-dir")?;
-    let mut params =
-        json!({"paths":paths,"steps":steps,"out_dir":out,"recursive":seen.contains("--recursive"),"stop_on_error":seen.contains("--stop-on-error")});
+    let steps: Vec<_> = flag(args, "--steps").ok_or("batch: missing --steps (convert, ocr, redact, optimize)")?.split(',').collect();
+    let mut params = json!({"paths":paths,"steps":steps,"recursive":seen.contains("--recursive"),"stop_on_error":seen.contains("--stop-on-error")});
+    // Without --out-dir, a redaction writes beside the source folder; every other recipe needs one.
+    if let Some(out) = flag(args, "--out-dir") {
+        params["out_dir"] = json!(out);
+    } else if !steps.contains(&"redact") {
+        return Err("batch: missing --out-dir".into());
+    }
+    if let Some(text) = flag(args, "--redact") {
+        params["redact_words"] = json!([text]);
+    }
+    for (option, key) in [("--case-sensitive", "case_sensitive"), ("--whole-words", "whole_words"), ("--mirror", "mirror")] {
+        if seen.contains(option) {
+            params[key] = json!(true);
+        }
+    }
     for (option, key) in [("--ppi", "ppi"), ("--quality", "quality"), ("--dpi", "dpi")] {
         if let Some(v) = flag(args, option) {
             params[key] = serde_json::from_str(v).map_err(|_| format!("batch: {option} needs a number"))?;

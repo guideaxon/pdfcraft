@@ -17,7 +17,7 @@ Add `--release` for an optimized build.
 
 **Other useful targets**
 - Headless CLI and automation: `cargo run -p pdfcraft-cli -- tools` lists the tools, and `cargo run -p pdfcraft-cli -- run --script steps.json --root DIR` runs a script.
-- Demo PDF: `cargo xtask demo-pdf`. It needs Chrome.
+- Demo PDF: `cargo xtask demo-pdf`. It needs a current Chrome, Chromium or Edge (see `assets/demo/README.md`).
 
 **Checks before a commit**
 ```

@@ -238,3 +238,85 @@ fn mcp_batch_errors_keep_the_structured_per_file_report() {
     assert_eq!(report["result"]["isError"], true, "{report}");
     assert_eq!(report["result"]["structuredContent"]["failed"], 1);
 }
+
+fn secret_pdf() -> Vec<u8> {
+    Session::new().create_from_text("Memo", "The code word is Zanzibar-77 and nothing else.").unwrap().as_ref().clone()
+}
+
+/// Whether a search for `phrase` finds anything in the PDF at `path`.
+fn contains(auto: &mut Automation, path: &std::path::Path, phrase: &str) -> bool {
+    let name = path.to_str().unwrap();
+    let doc = match auto.call("doc_open", &json!({"path": name})).unwrap().remove(0) {
+        Content::Json(v) => v["doc"].as_u64().unwrap(),
+        _ => panic!("expected a document"),
+    };
+    let found = auto.call("redact_mark", &json!({"doc": doc, "find": phrase})).is_ok();
+    auto.call("doc_close", &json!({"doc": doc, "discard_changes": true})).unwrap();
+    found
+}
+
+#[test]
+fn redact_step_rewrites_matching_pdfs_and_mirrors_everything_else() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("input");
+    std::fs::create_dir_all(input.join("sub/deeper")).unwrap();
+    std::fs::create_dir_all(input.join("empty")).unwrap();
+    let (clean, secret) = (pdf(), secret_pdf());
+    std::fs::write(input.join("hit.pdf"), &secret).unwrap();
+    std::fs::write(input.join("sub/hit.pdf"), &secret).unwrap();
+    std::fs::write(input.join("sub/deeper/clean.pdf"), &clean).unwrap();
+    std::fs::write(input.join("sub/notes.txt"), "Zanzibar-77 in a text file").unwrap();
+    let mut auto = Automation::new().with_root(dir.path()).unwrap();
+    let report = result(
+        &mut auto,
+        json!({"paths":["input"],"steps":["redact"],"redact_words":["zanzibar-77"],"recursive":true,"mirror":true,"out_dir":"out"}),
+    );
+    assert_eq!((report["completed"].as_u64(), report["copied"].as_u64(), report["failed"].as_u64()), (Some(3), Some(1), Some(0)), "{report}");
+    let out = dir.path().join("out");
+    assert!(out.join("empty").is_dir(), "empty folders are mirrored");
+    assert!(contains(&mut auto, &input.join("hit.pdf"), "Zanzibar-77"), "the source must still hold the phrase");
+    for name in ["hit.pdf", "sub/hit.pdf"] {
+        assert!(!contains(&mut auto, &out.join(name), "Zanzibar-77"), "{name} still holds the phrase");
+        assert!(contains(&mut auto, &out.join(name), "code word"), "{name} lost its other text");
+    }
+    assert_eq!(std::fs::read(out.join("sub/deeper/clean.pdf")).unwrap(), clean, "a PDF without a match is copied byte for byte");
+    assert_eq!(std::fs::read_to_string(out.join("sub/notes.txt")).unwrap(), "Zanzibar-77 in a text file");
+    assert_eq!(std::fs::read(input.join("hit.pdf")).unwrap(), secret);
+}
+
+#[test]
+fn failed_redaction_is_never_written_and_mirror_needs_the_redact_step() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("input")).unwrap();
+    std::fs::write(dir.path().join("input/broken.pdf"), b"Zanzibar-77 but not a PDF").unwrap();
+    let mut auto = Automation::new().with_root(dir.path()).unwrap();
+    let report = result(&mut auto, json!({"paths":["input"],"steps":["redact"],"redact_words":["Zanzibar-77"],"mirror":true,"out_dir":"out"}));
+    assert_eq!((report["failed"].as_u64(), report["copied"].as_u64()), (Some(1), Some(0)), "{report}");
+    assert!(!dir.path().join("out/broken.pdf").exists(), "an unredacted copy must not be published");
+    for change in [json!({"steps":["optimize"],"mirror":true}), json!({"redact_words":[]}), json!({"steps":["redact"]})] {
+        let mut args = json!({"paths":["input"],"steps":["optimize"],"out_dir":"out2"});
+        args.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+        assert!(auto.call("doc_batch", &args).is_err(), "{args}");
+    }
+}
+
+#[test]
+fn redaction_without_out_dir_writes_beside_the_source_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("some/sourcefolder");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::write(source.join("a.pdf"), secret_pdf()).unwrap();
+    let mut auto = Automation::new().with_root(dir.path()).unwrap();
+    let args = json!({"paths":["some/sourcefolder"],"steps":["redact"],"redact_words":["Zanzibar-77"]});
+    let report = result(&mut auto, args.clone());
+    let beside = dir.path().join("some/sourcefolder-redacted");
+    assert!(beside.join("a.pdf").exists(), "{report}");
+    assert!(!contains(&mut auto, &beside.join("a.pdf"), "Zanzibar-77"));
+    assert_eq!(std::fs::read_dir(&source).unwrap().count(), 1, "nothing is created inside the source");
+    result(&mut auto, args);
+    assert!(dir.path().join("some/sourcefolder-redacted (2)/a.pdf").exists(), "a rerun gets a fresh folder");
+    // The selected folder is the root: there is no folder above to use, so the output goes inside.
+    let mut at_root = Automation::new().with_root(&source).unwrap();
+    result(&mut at_root, json!({"paths":["."],"steps":["redact"],"redact_words":["Zanzibar-77"]}));
+    assert!(source.join("redacted/a.pdf").exists());
+}

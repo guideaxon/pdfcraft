@@ -10,7 +10,20 @@ cargo xtask demo-pdf --chrome /path/to/chrome --out /tmp/showcase.pdf
 
 You need Google Chrome, Chromium or Edge. The tool looks for it in the usual
 install locations and on `PATH`, or uses `--chrome` or the `PDFCRAFT_CHROME`
-environment variable if you set one.
+environment variable if you set one (the generic `CHROME` variable is not read).
+
+**Keep the browser current.** Google patches only the current Stable major, so
+the tool refuses a browser older than `MIN_CHROME_MAJOR`
+(`xtask/src/demo_pdf/chrome.rs`) unless you pass `--allow-old-chrome`. If it
+cannot read the version it warns. Update the browser rather than overriding.
+
+**Keep `showcase.html` self-contained.** It must not load anything from the
+network: no `<script>`, `<iframe>`, `<object>` or `<embed>`, and no remote
+`src`, `url()`, `@import` or `<link href>`. Plain `<a href>` links are fine
+(they are only annotations). The build refuses a page that breaks this, and
+Chrome runs with `--host-resolver-rules=MAP * ~NOTFOUND`, so a missed
+reference fails instead of fetching. Fonts and images come from `{{ASSETS}}`,
+`{{FONTS}}` and the inlined PNG.
 
 ## How it is built
 

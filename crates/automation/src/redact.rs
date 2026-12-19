@@ -10,6 +10,9 @@ use serde_json::{Value, json};
 use crate::comments::{DEFAULT_AUTHOR, parse_color};
 use crate::{Args, Automation, Result, ToolError, failed};
 
+/// The failure `redact_mark` reports when a search finds nothing; `doc_batch` treats it as "leave this file alone".
+pub(crate) const NOTHING_MATCHED: &str = "nothing matched, so nothing was marked";
+
 impl Automation {
     pub(crate) fn redact_mark(&mut self, a: &Args) -> Result<Value> {
         let doc = self.doc(a)?;
@@ -127,7 +130,7 @@ impl Automation {
                 }
             }
             if marks.is_empty() {
-                return Err(failed("nothing matched, so nothing was marked"));
+                return Err(failed(NOTHING_MATCHED));
             }
         }
         let count = marks.len();

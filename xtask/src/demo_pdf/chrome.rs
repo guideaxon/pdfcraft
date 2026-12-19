@@ -10,9 +10,17 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 
+/// The oldest Chrome/Chromium major the showcase build accepts. Google patches only the current
+/// Stable major, so an old browser is an unpatched one; it renders only our own `file://` page,
+/// but keep it current anyway. Raise this when it falls far behind (`--allow-old-chrome` is the
+/// per-run override). It is a floor, not the latest version: never copy a version number here
+/// from a document or report, look it up.
+pub const MIN_CHROME_MAJOR: u32 = 140;
+
 /// Find a Chrome/Chromium binary. `explicit` (from `--chrome`) wins, then the
-/// `PDFCRAFT_CHROME` / `CHROME` environment variables, then well-known
-/// install locations, then `PATH`.
+/// `PDFCRAFT_CHROME` environment variable, then well-known install locations, then `PATH`.
+/// The generic `CHROME` variable is deliberately not read: other tools set it, and whatever it
+/// names would be launched.
 pub fn find(explicit: Option<&Path>) -> Result<PathBuf> {
     if let Some(path) = explicit {
         if path.is_file() {
@@ -20,12 +28,11 @@ pub fn find(explicit: Option<&Path>) -> Result<PathBuf> {
         }
         bail!("--chrome {} does not exist", path.display());
     }
-    for var in ["PDFCRAFT_CHROME", "CHROME"] {
-        if let Some(path) = env::var_os(var).map(PathBuf::from)
-            && path.is_file()
-        {
+    if let Some(path) = env::var_os("PDFCRAFT_CHROME").map(PathBuf::from) {
+        if path.is_file() {
             return Ok(path);
         }
+        bail!("PDFCRAFT_CHROME={} does not exist", path.display());
     }
 
     let mut candidates: Vec<PathBuf> = [
@@ -65,6 +72,50 @@ pub fn find(explicit: Option<&Path>) -> Result<PathBuf> {
         "could not find Google Chrome or Chromium; install one or pass --chrome <path> \
          (or set PDFCRAFT_CHROME)"
     )
+}
+
+/// The leading major version in `--version` output such as `Google Chrome 130.0.6723.58`.
+fn parse_major(text: &str) -> Option<u32> {
+    text.split_whitespace().find(|t| t.contains('.') && t.starts_with(|c: char| c.is_ascii_digit())).and_then(|t| {
+        let digits: String = t.chars().take_while(char::is_ascii_digit).collect();
+        digits.parse().ok()
+    })
+}
+
+/// The browser's major version, or `None` when it cannot be read. Windows `chrome.exe` prints
+/// nothing for `--version`, so the file's product version is read instead.
+fn detect_major(chrome: &Path) -> Option<u32> {
+    let out = if cfg!(windows) {
+        Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", "& { param($p) (Get-Item -LiteralPath $p).VersionInfo.ProductVersion }"])
+            .arg(chrome)
+            .output()
+            .ok()?
+    } else {
+        Command::new(chrome).arg("--version").output().ok()?
+    };
+    parse_major(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// What to do about a browser whose major is `major`: an error when it is below the floor and
+/// `allow_old` is not set, a warning when the version is unknown or old but allowed.
+fn check_major(major: Option<u32>, allow_old: bool) -> Result<Option<String>> {
+    match major {
+        None => Ok(Some("could not read the browser version; make sure it is up to date".into())),
+        Some(m) if m >= MIN_CHROME_MAJOR => Ok(None),
+        Some(m) if allow_old => Ok(Some(format!("browser major {m} is below {MIN_CHROME_MAJOR}; continuing because of --allow-old-chrome"))),
+        Some(m) => {
+            bail!("browser major {m} is older than {MIN_CHROME_MAJOR} and no longer receives security fixes; update it or pass --allow-old-chrome")
+        }
+    }
+}
+
+/// Refuse (or warn about) an out-of-date browser before it is launched.
+pub fn require_current(chrome: &Path, allow_old: bool) -> Result<()> {
+    if let Some(warning) = check_major(detect_major(chrome), allow_old)? {
+        eprintln!("demo-pdf: warning: {warning}");
+    }
+    Ok(())
 }
 
 /// Print `html` to `pdf` with headless Chrome. Chrome emits a tagged PDF and,
@@ -125,6 +176,9 @@ fn chrome_args(profile: &Path, print_arg: OsString, url: impl Into<OsString>) ->
     vec![
         "--headless=new".into(),
         "--disable-gpu".into(),
+        // The page is self-contained (see `demo_pdf::remote_fetches`); if a remote reference
+        // sneaks in, it must fail instead of making headless Chrome browse the network.
+        "--host-resolver-rules=MAP * ~NOTFOUND".into(),
         "--disable-features=MacAppCodeSignClone".into(),
         user_data,
         "--no-pdf-header-footer".into(),
@@ -230,6 +284,30 @@ mod tests {
         assert!(args.iter().any(|a| a == "--disable-features=MacAppCodeSignClone"));
         assert!(args.iter().any(|a| a == "--user-data-dir=/tmp/prof"));
         assert_eq!(args.last().map(|a| a.as_os_str()), Some(std::ffi::OsStr::new("file:///a.html")));
+    }
+
+    #[test]
+    fn args_block_network_and_never_disable_the_sandbox() {
+        let args = chrome_args(Path::new("/tmp/prof"), OsString::from("--print-to-pdf=out.pdf"), "file:///a.html");
+        assert!(args.iter().any(|a| a == "--host-resolver-rules=MAP * ~NOTFOUND"));
+        assert!(!args.iter().any(|a| a.to_string_lossy().contains("sandbox") || a.to_string_lossy().contains("remote-debugging")));
+    }
+
+    #[test]
+    fn parses_the_major_version() {
+        assert_eq!(parse_major("Google Chrome 130.0.6723.58 \n"), Some(130));
+        assert_eq!(parse_major("Chromium 126.0.6478.182 built on Debian"), Some(126));
+        assert_eq!(parse_major("141.0.7390.55"), Some(141));
+        assert_eq!(parse_major(""), None);
+        assert_eq!(parse_major("Google Chrome"), None);
+    }
+
+    #[test]
+    fn old_browsers_are_refused_unless_allowed() {
+        assert!(check_major(Some(MIN_CHROME_MAJOR), false).unwrap().is_none());
+        assert!(check_major(Some(MIN_CHROME_MAJOR - 1), false).is_err());
+        assert!(check_major(Some(MIN_CHROME_MAJOR - 1), true).unwrap().is_some());
+        assert!(check_major(None, false).unwrap().is_some());
     }
 
     #[test]

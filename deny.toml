@@ -28,6 +28,21 @@ ignore = true
 multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
+# Crates that drive or embed a browser. They bring a bundled Chromium that lags Stable into the
+# supply chain. Keep equal to `BANNED_CRATES` in xtask/src/browser_deps.rs (a test checks it).
+deny = [
+    { crate = "chromiumoxide", reason = "drives a browser; bundled Chromium risk" },
+    { crate = "headless_chrome", reason = "drives a browser; bundled Chromium risk" },
+    { crate = "fantoccini", reason = "WebDriver client; drives a browser" },
+    { crate = "thirtyfour", reason = "WebDriver client; drives a browser" },
+    { crate = "wry", reason = "embeds a WebView/Chromium" },
+    { crate = "tauri", reason = "embeds a WebView/Chromium" },
+    { crate = "tauri-runtime", reason = "embeds a WebView/Chromium" },
+    { crate = "webview2-com", reason = "embeds a WebView2/Chromium" },
+    { crate = "cef", reason = "bundles Chromium Embedded Framework" },
+    { crate = "playwright", reason = "drives a bundled browser" },
+    { crate = "puppeteer", reason = "drives a bundled browser" },
+]
 
 [sources]
 unknown-registry = "deny"

@@ -1,4 +1,4 @@
-# Batch conversion, OCR and compression
+# Batch conversion, OCR, redaction and compression
 
 `pdfcraft-cli batch` runs the same steps over files or folders, one file at a time.
 It writes separate PDF outputs and a JSON report to stdout. It does not change
@@ -52,6 +52,31 @@ The report contains `completed`, `failed`, `skipped`, `stopped` and `files`.
 Each file records its status, output and step results, or the error/skip reason.
 The `batch` command exits nonzero on any file failure while still printing the
 report. Redirect stdout to retain it; keep the report outside the input folders.
+
+## Find and redact across a folder tree
+
+`redact` is a fourth step. It searches every PDF for the given text and permanently
+removes each match (the same engine as Redact ▸ Find text and redact). A PDF with no
+match passes through byte for byte. A PDF whose redaction fails is reported as an
+error and is never written, so an unredacted copy cannot slip into the output.
+
+```sh
+pdfcraft-cli batch D:\someFolder\sourcefolder --steps redact --redact "Account 4417" --recursive --mirror
+```
+
+- Without `--out-dir`, a redaction writes to a new folder **beside** the source folder:
+  `D:\someFolder\sourcefolder-redacted` (`... (2)` if that exists). It is never created
+  inside the source. If the source has no usable parent (a drive root, or the folder
+  that `--root` confines to) the new folder `redacted` goes inside it instead.
+  `--out-dir` is still required for other recipes, several inputs or a single file.
+- `--mirror` also creates every subfolder (empty ones too) and copies each file the
+  recipe does not handle, such as Word files, images or notes, unchanged to the same
+  relative path. The report lists them as `copied`. They are **not searched**, so
+  they may still contain the text; only PDFs are redacted.
+- `--case-sensitive` and `--whole-words` work as in the Redact tool. In JSON, give
+  `redact_words` (a list) with `case_sensitive`, `whole_words` and `mirror`.
+- Scanned PDFs have no text to search: run `--steps ocr,redact`.
+- The report gains `out_dir` and `copied`.
 
 ## MCP and JSON scripts
 

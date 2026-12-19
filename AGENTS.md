@@ -120,6 +120,18 @@ PdfCraft opens files from strangers, and people trust it with their work. A malf
 
 Follow `CLAUDE.md`. It covers quality gates, layering, commit rules and how to run and look at the app.
 
+## 6. Browser automation safety
+
+PdfCraft is Rust only and ships no browser. Its one browser use is `cargo xtask demo-pdf`, which launches the system Chrome, Chromium or Edge as an external process to print our own `assets/demo/showcase.html`. Keep it that way.
+
+- **No bundled or driven browsers.** Do not add Playwright, Puppeteer, Remotion, Electron, CEF, a WebView wrapper (`wry`, `tauri`) or a WebDriver/CDP crate, and do not track `package.json`, `.npmrc` or JS lockfiles. They bring an outdated Chromium into the supply chain. `cargo xtask browser-deps` and `deny.toml` `[bans]` enforce this; both lists must stay equal. If a real need appears, it is the owner's decision, with an ADR.
+- **The print browser stays locked down.** Never pass `--no-sandbox`, `--disable-web-security`, `--disable-site-isolation-trials`, `--allow-running-insecure-content` or `--remote-debugging-port`. Keep the throwaway `--user-data-dir`, and never point it at a daily profile. The showcase page must stay self-contained: no `<script>`, no remote `src`, `url()` or `<link>` (a test enforces it), and the build runs with `--host-resolver-rules=MAP * ~NOTFOUND`.
+- **Keep the browser current.** `xtask demo-pdf` refuses a Chrome major below `MIN_CHROME_MAJOR` (`xtask/src/demo_pdf/chrome.rs`) unless `--allow-old-chrome` is passed. Raise the floor when it lags Stable. Look the latest version up; never copy one from a document or report.
+- **Choosing the binary.** Only `--chrome` and `PDFCRAFT_CHROME` name a browser explicitly. The generic `CHROME` variable is not read.
+- **Agents that browse the open web** (any MCP browser server you configure for your own use, not part of this repo): run them in a non-root container or throwaway profile with the sandbox on (`chromiumSandbox: true`, never `--no-sandbox`), give them no access to `.env` files, keys, SSH or cloud credentials or the daily browser profile, and assume prompt injection can leak anything they can reach. Prefer the tool's own bundled browser over system Chrome, keep `@playwright/mcp` and `playwright` current, and install them as lockfile-pinned dev dependencies of the project that uses them, not as unpinned `npx ...@latest` entries. Never commit an MCP config that auto-approves a browser tool.
+- **Remote debugging ports** are full remote control: bind `127.0.0.1` only and close the app when finished.
+- Never run delete or uninstall commands from an audit without human review.
+
 ## Contributor credits (About window)
 
 - About ▸ Contributors/Models are compiled into the binary from `contributors/contributors.json`
