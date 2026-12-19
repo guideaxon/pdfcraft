@@ -11,6 +11,8 @@ setups: plain `pdfcraft-cli mcp` also reaches the open PdfCraft window while age
 ([In the open window](#in-the-open-window)), and `pdfcraft-cli mcp --headless` always works without
 a window, in the folders the command is given ([Without a window](#without-a-window)).
 
+**Folders are required.** A server that is not held to the open window's agent folders (`--headless`, or plain `mcp` while agents are not let into the window) refuses to start without both `--automation-read-root` and `--automation-write-root` (`AGENTS.md` rule 18): without them an agent could reach every file the account can. Give the same folder for both to allow one folder, or an empty scratch folder as the write root for a read-only setup.
+
 Supply `--root` at most once, followed by a nonempty directory path. Missing operands,
 repeated roots and another long option in place of the directory are refused before any
 script is read or server is started. Prefix a directory name beginning with `--` with `./`.
@@ -133,7 +135,7 @@ config works across the suite) keep the agent to the folders you give it:
   and `sign_document`.
 - Read and write access are separate. Give the same folder twice for both. A root left out grants
   none of its access: with only `--automation-read-root`, nothing can be written to disk, though
-  tools that give their result back instead of a path still do. Without either flag nothing changes.
+  tools that give their result back instead of a path still do. A standalone server needs both flags (see above); only the window-held setup runs without them.
 - A path is made absolute against the server's working directory, then its links are followed: a file
   (or folder) link that leads out of a root is outside it. For a file that doesn't exist yet, its
   nearest existing folder's links are followed and the rest must be plain names, so `..` below a

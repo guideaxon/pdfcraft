@@ -193,6 +193,17 @@ pub(crate) fn mcp(args: &[String]) -> Result<(), CliError> {
     if let Some(dir) = live_dir {
         return mcp_live(dir, given, when_closed, flag(args, "--root").map(std::path::PathBuf::from), compact);
     }
+    // AGENTS.md rule 18: a standalone MCP server refuses to start without both folders, so an agent
+    // is never let reach every file this account can. (Plain `mcp` with the open window held to the
+    // agent folders of Preferences › AI Integrations is handled above.)
+    let (Some(_), Some(_)) = (&given.read, &given.write) else {
+        return Err(CliError::Message(
+            "mcp: needs both --automation-read-root DIR and --automation-write-root DIR: the folders an agent may read and may write. \
+             Without them an agent could reach every file this account can, so the server does not start. \
+             Use the same folder for both to allow one folder; the folders must exist"
+                .to_owned(),
+        ));
+    };
     if let Some(roots) = given.roots {
         let show = |root: Option<&Path>| root.map_or_else(|| "none".to_string(), |r| r.display().to_string());
         let _ = writeln!(

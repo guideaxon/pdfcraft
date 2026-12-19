@@ -92,22 +92,20 @@ fn both_spellings_confine_the_server() {
 }
 
 #[test]
-fn a_root_left_out_grants_none_of_its_access() {
+fn each_root_confines_only_its_own_access() {
     let base = folders("one");
-    let read_only = vec!["--automation-read-root".to_string(), s(&base.join("in"))];
-    let calls = [("doc_open", json!({"path": s(&base.join("in/a.pdf"))})), ("doc_save", json!({"doc": 1, "path": s(&base.join("out/x.pdf"))}))];
-    let (replies, _) = session(&read_only, &calls);
+    let roots = vec!["--automation-read-root".to_string(), s(&base.join("in")), "--automation-write-root".to_string(), s(&base.join("out"))];
+    let calls = [
+        ("doc_open", json!({"path": s(&base.join("in/a.pdf"))})),
+        ("doc_save", json!({"doc": 1, "path": s(&base.join("outside/x.pdf"))})),
+        ("doc_save", json!({"doc": 1, "path": s(&base.join("out/x.pdf"))})),
+    ];
+    let (replies, _) = session(&roots, &calls);
     assert_eq!(replies[0]["result"]["isError"], false);
-    assert!(text(&replies[1]).contains("write authority is absent"), "{replies:?}");
-    assert!(!base.join("out/x.pdf").exists());
-}
-
-#[test]
-fn no_flags_means_no_confinement() {
-    let base = folders("none");
-    let (replies, stderr) = session(&[], &[("doc_open", json!({"path": s(&base.join("outside/secret.pdf"))}))]);
-    assert_eq!(replies[0]["result"]["isError"], false);
-    assert!(!stderr.contains("confined"), "{stderr}");
+    assert_eq!(replies[1]["result"]["isError"], true, "a write outside the write root is refused: {replies:?}");
+    assert!(!base.join("outside/x.pdf").exists());
+    assert_eq!(replies[2]["result"]["isError"], false, "{replies:?}");
+    assert!(base.join("out/x.pdf").exists());
 }
 
 fn fails(args: &[&str]) -> String {
@@ -129,4 +127,37 @@ fn malformed_flags_are_errors_not_a_missing_root() {
     assert!(missing.contains("mcp: cannot open the automation read root"), "{missing}");
     let file = std::env::current_exe().unwrap();
     assert!(fails(&["--automation-write-root", &s(&file)]).contains("cannot open the automation write root"));
+}
+
+/// AGENTS.md rule 18: a standalone server (no open window holding agents to its own folders) does
+/// not start unless it is given both folders, whatever else it is given.
+#[test]
+fn a_standalone_server_refuses_to_start_without_both_roots() {
+    let base = folders("required");
+    let (read, write) = (s(&base.join("in")), s(&base.join("out")));
+    let cases: [Vec<String>; 5] = [
+        vec![],
+        vec!["--headless".into()],
+        vec!["--headless".into(), "--root".into(), s(&base)],
+        vec!["--headless".into(), "--automation-read-root".into(), read.clone()],
+        vec!["--headless".into(), "--automation-write-root".into(), write.clone()],
+    ];
+    for flags in cases {
+        let out = Command::new(BIN)
+            .arg("mcp")
+            .args(&flags)
+            // No window, whatever this computer's AI-MCP flag or saved consent says.
+            .env("CRAFT_FLAGS", "-AI-MCP")
+            .env("PDFCRAFT_CONFIG_DIR", base.join("settings"))
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "mcp {flags:?} started without both roots");
+        assert!(stderr.contains("needs both --automation-read-root DIR and --automation-write-root DIR"), "mcp {flags:?}: {stderr}");
+        assert!(out.stdout.is_empty() && !stderr.contains("MCP server on stdio"), "mcp {flags:?} answered or announced itself: {stderr}");
+    }
+    // Both given: it starts and serves.
+    let (replies, _) = session(&["--headless".into(), "--automation-read-root".into(), read, "--automation-write-root".into(), write], &[]);
+    assert!(replies.is_empty(), "no calls were sent");
 }

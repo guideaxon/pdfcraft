@@ -52,7 +52,9 @@ pdfcraft-cli mcp    [--root DIR] [--compact] [--automation-read-root DIR] [--aut
                                                            agent's tools read (open, combine, import, fonts, certificates…) and
                                                            write (save, export, extract, split, reports…) to DIR, links followed;
                                                            a root left out grants none of its access. --root, when also given,
-                                                           applies as well
+                                                           applies as well. A server not held to the open window's agent
+                                                           folders (--headless, or no window let in) needs BOTH flags and does
+                                                           not start without them
 "
     };
 }

@@ -70,7 +70,9 @@ fn plain_mcp_offers_the_window_and_works_without_it() {
 #[test]
 fn headless_mcp_has_no_window_tools() {
     let base = temp("headless");
-    let replies = session(&base, &["--headless"], &[json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})]);
+    let folder = base.to_str().unwrap();
+    let flags = ["--headless", "--automation-read-root", folder, "--automation-write-root", folder];
+    let replies = session(&base, &flags, &[json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})]);
     let names = tool_names(&replies[0]);
     assert!(!names.iter().any(|n| n.starts_with("ui_") || n == "agent_folders"), "{names:?}");
     let _ = std::fs::remove_dir_all(base);
@@ -94,13 +96,16 @@ fn own_consent_without_the_flag_offers_the_open_window() {
     let list = [json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})];
     let base = temp("own-consent");
     let closed = ["--when-closed", "headless"];
-    let before = tool_names(&session_with(&base, "-AI-MCP", &closed, &list)[0]);
+    // Without the consent the server has no window, so it needs both folders (AGENTS.md rule 18).
+    let folder = base.to_str().unwrap();
+    let standalone = ["--when-closed", "headless", "--automation-read-root", folder, "--automation-write-root", folder];
+    let before = tool_names(&session_with(&base, "-AI-MCP", &standalone, &list)[0]);
     std::fs::write(base.join("settings").join("agents.json"), r#"{"connectAgents": true}"#).unwrap();
     let after = tool_names(&session_with(&base, "-AI-MCP", &closed, &list)[0]);
     assert!(window_tools(&after) > window_tools(&before), "consent adds the window tools: {before:?} -> {after:?}");
     assert!(after.len() > before.len() && before.iter().all(|n| after.contains(n)), "the document tools stay: {before:?} -> {after:?}");
     std::fs::write(base.join("settings").join("agents.json"), r#"{"controlPort": 7878}"#).unwrap();
-    let refused = tool_names(&session_with(&base, "-AI-MCP", &closed, &list)[0]);
+    let refused = tool_names(&session_with(&base, "-AI-MCP", &standalone, &list)[0]);
     assert!(window_tools(&refused) < window_tools(&after), "a saved Control Port without the consent keeps agents out: {refused:?}");
     let _ = std::fs::remove_dir_all(base);
 }

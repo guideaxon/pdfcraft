@@ -8,8 +8,15 @@ use serde_json::{Value, json};
 
 /// Run `pdfcraft-cli mcp <flags>` over an initialize request plus `requests` and return the replies to `requests`.
 fn session(flags: &[&str], requests: &[Value]) -> Vec<Value> {
+    // A server without a window needs both folders (AGENTS.md rule 18).
+    let folder = std::env::temp_dir().join(format!("pdfcraft-cli-mcp-compact-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_pdfcraft-cli"))
         .arg("mcp")
+        .arg("--automation-read-root")
+        .arg(&folder)
+        .arg("--automation-write-root")
+        .arg(&folder)
         .args(flags)
         // A session without a window, whatever this computer's AI-MCP flag says.
         .env("CRAFT_FLAGS", "-AI-MCP")
