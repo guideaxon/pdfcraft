@@ -367,6 +367,10 @@ impl Snapshot {
         let mut detail: Vec<String> = Vec::new();
         let mut status = if r.runs.is_empty() { Status::VerifiedNoTextInRegion } else { Status::Verified };
         let fs = findings.get(&i).map(Vec::as_slice).unwrap_or_default();
+        // Content of the page itself found still shown under the region (glyphs, an image, a path
+        // or a shading), with the page read on both sides: a definite failure of the redaction, as
+        // opposed to a copy of the text elsewhere in the file or evidence that is missing.
+        let mut still_shown = fs.iter().any(|f| !matches!(f, Finding::Unverifiable(_) | Finding::Missing));
         if survived > 0 {
             status = Status::Failed;
             detail.push(format!("{survived} removed string(s) still found"));
@@ -391,6 +395,7 @@ impl Snapshot {
             detail.push("the page content can't be read on one side, so it can't be compared".into());
         } else if !r.runs.is_empty() && sha_before == sha_after {
             status = Status::Failed;
+            still_shown = true;
             detail.push("glyphs were removed but the page content is unchanged".into());
         }
         if r.runs.is_empty() && snap.is_some_and(|s| s.undecodable_ops > 0) && status != Status::Failed {
@@ -412,6 +417,7 @@ impl Snapshot {
             detail: detail.join("; "),
             runs_removed: r.runs.len(),
             codes_removed: r.codes,
+            still_shown,
             page_sha256_after: sha_after,
             text_ops_before: snap.and_then(|s| s.text_ops),
             text_ops_after: ops_after,

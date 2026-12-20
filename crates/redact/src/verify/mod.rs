@@ -150,6 +150,11 @@ pub struct Excision {
     pub mark: ObjRef,
     pub status: Status,
     pub detail: String,
+    /// The page's own content under the region was found still shown (glyphs, an image, a path or
+    /// a shading), or glyphs were "removed" from content that did not change. Unlike
+    /// [`Status::Failed`], not set for a copy of the text elsewhere in the file or for missing
+    /// evidence.
+    pub still_shown: bool,
     /// Glyph runs (consecutive glyphs of one string) removed under the region, and their
     /// character codes.
     pub runs_removed: usize,
@@ -195,6 +200,32 @@ impl Proof {
             && self.survivors() == 0
             && self.unswept() == 0
             && self.entries.iter().all(|e| matches!(e.status, Status::Verified | Status::VerifiedNoTextInRegion))
+    }
+
+    /// Why the redaction must be refused, from what the proof actually *found*, or `None`.
+    ///
+    /// This is narrower than [`passed`](Self::passed), on purpose. A proof that could not read its
+    /// subject (an encrypted output it cannot reopen, a limit hit, a page it cannot decode) proves
+    /// nothing either way, and is not a reason to refuse; and a copy of the removed text in an
+    /// object string, the raw file, a decoded stream or an attachment can be a bookmark, a comment
+    /// or an attachment that applying leaves on purpose (reported as `still_holding`), which the
+    /// sweep cannot tell from a real survivor. What is refused is a finding on a surface applying
+    /// is meant to have cleaned: a region whose own page content is still shown
+    /// ([`Excision::still_shown`]), or removed text on the page text, the Info dictionary, the XMP
+    /// packet or an earlier revision.
+    pub fn blocking_failure(&self) -> Option<String> {
+        let mut why: Vec<String> = Vec::new();
+        let regions = self.entries.iter().filter(|e| e.still_shown).count();
+        if regions > 0 {
+            why.push(format!("{regions} redaction region(s) still show or hold removed content"));
+        }
+        for report in &self.surfaces {
+            let cleaned = matches!(report.surface, Surface::ExtractedText | Surface::Info | Surface::Xmp | Surface::Revisions);
+            if cleaned && report.verdict == Verdict::Survivor {
+                why.push(format!("removed text is still present in the {:?} ({} place(s))", report.surface, report.survivors));
+            }
+        }
+        (!why.is_empty()).then(|| why.join("; "))
     }
 
     /// A human-readable report: the verdict, the manifest and the surfaces. It names places and

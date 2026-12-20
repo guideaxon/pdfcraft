@@ -85,6 +85,10 @@ pub enum RedactError {
     UnreadableAnnotation { page: usize, annotation: usize },
     #[error("redaction could not be verified: {0} item(s) were still found under the marks, so nothing was changed")]
     Residue(usize),
+    /// The independent proof ([`verify`]) found removed content still present, so the result was
+    /// thrown away.
+    #[error("redaction could not be proven: {0}; nothing was changed")]
+    ProofFailed(String),
     /// A mark's overlay text has a character Helvetica can't draw; nothing was redacted.
     #[error("page {page} cannot be redacted safely: {reason}; nothing was changed")]
     Pattern { page: usize, reason: PatternProblem },
@@ -570,6 +574,33 @@ fn localize_resources(doc: &mut Document, selected: &[usize]) -> Result<(), pdfc
 pub fn apply(doc: &mut Document, pages: Option<&[usize]>) -> Result<Report, RedactError> {
     let mut work = doc.clone();
     let report = apply_to(&mut work, pages)?;
+    *doc = work;
+    Ok(report)
+}
+
+/// [`apply`], then the independent proof ([`verify::Snapshot`]) of the result, which is kept only
+/// when the proof found nothing wrong ([`verify::Proof::blocking_failure`]).
+///
+/// # Errors
+///
+/// Everything [`apply`] returns, with apply's own reason (never one of the proof's set-up), and
+/// [`RedactError::ProofFailed`] when the proof found removed content still present. On any error
+/// `doc` is left as it was. A proof that cannot be set up (the snapshot fails) proves nothing, so
+/// it does not refuse: the result is what [`apply`] returns.
+pub fn apply_proven(doc: &mut Document, pages: Option<&[usize]>) -> Result<Report, RedactError> {
+    // Before anything changes: what applying is about to remove. An error here is not reported:
+    // `apply_to` finds the same problem and says it in its own words.
+    let snapshot = Snapshot::capture(doc, pages).ok();
+    let mut work = doc.clone();
+    let report = apply_to(&mut work, pages)?;
+    if let Some(mut snapshot) = snapshot
+        && snapshot.set_overlay_streams(&work, &report.overlays).is_ok()
+    {
+        let proof = snapshot.prove(&work, None, &ProofOptions::default());
+        if let Some(why) = proof.blocking_failure() {
+            return Err(RedactError::ProofFailed(why));
+        }
+    }
     *doc = work;
     Ok(report)
 }

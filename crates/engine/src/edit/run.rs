@@ -1241,7 +1241,8 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
                     .filter(|m| pages.as_ref().is_none_or(|p| p.contains(&m.page)))
                     .filter_map(|m| model.get(m.page).map(|p| (p.obj, m))),
             );
-            let report = pdfcraft_redact::apply(doc, pages.as_deref())?;
+            // Applied, then proven by the independent sweep; a result with removed content still in it is refused.
+            let report = pdfcraft_redact::apply_proven(doc, pages.as_deref())?;
             cx.redaction_overlays.extend(report.overlays);
             cx.redaction_elsewhere = Some(report.still_holding);
             cx.redaction_identification = report.identification;

@@ -1689,3 +1689,74 @@ fn a_cleared_one_bit_image_written_as_group_4_passes_the_proof() {
     assert_eq!(r.unwrap().images_cleared, 1);
     assert!(proof.passed(), "{}", proof.to_text());
 }
+
+// ── The gate: what the proof makes `apply_proven` refuse ────────────────────────────────────
+
+#[test]
+fn a_clean_redaction_is_not_refused() {
+    let mut doc = marked(Spec::default());
+    let (r, proof) = run(&mut doc);
+    r.unwrap();
+    assert!(proof.passed(), "{}", proof.to_text());
+    assert_eq!(proof.blocking_failure(), None);
+}
+
+#[test]
+fn removed_text_left_in_the_info_dictionary_is_refused() {
+    let mut doc = marked(Spec { trailer: "/Info 7 0 R", extra: vec![b"<< /Title (SECRETVALUE) >>".to_vec()], ..Spec::default() });
+    let (_, proof) = run_leaving(&mut doc, Left::Info(b"Report SECRETVALUE"));
+    let why = proof.blocking_failure().expect("removed text in Info must be refused");
+    assert!(why.contains("Info"), "{why}");
+    assert!(!why.contains(SECRET), "the reason must not echo the removed text: {why}");
+}
+
+#[test]
+fn a_glyph_still_shown_under_a_region_is_refused() {
+    let blank = marked_content(b"BT /F1 10 Tf 10 200 Td (Public) Tj ET", Spec::default());
+    let snap = Snapshot::capture(&blank, None).unwrap();
+    let mut shown = marked(Spec::default());
+    shown.require_full_save();
+    let proof = snap.prove(&shown, None, &ProofOptions::default());
+    assert!(proof.entries[0].still_shown, "{}", proof.to_text());
+    let why = proof.blocking_failure().expect("a glyph still shown must be refused");
+    assert!(why.contains("region"), "{why}");
+}
+
+#[test]
+fn a_copy_applying_leaves_on_purpose_is_not_refused() {
+    // A comment on the page quotes the removed text: applying reports it as still held (it does
+    // not scrub other annotations) and the sweep finds it, but the region itself is clean, so the
+    // redaction is kept and the person is told, not refused.
+    let annot = b"<< /Type /Annot /Subtype /Text /Rect [200 200 220 220] /Contents (note: SECRETVALUE) >>".to_vec();
+    let mut doc = marked(Spec { page: "/Annots [7 0 R]", extra: vec![annot], ..Spec::default() });
+    let (_, proof) = run(&mut doc);
+    assert!(!proof.passed(), "the sweep still finds the copy");
+    assert!(!proof.entries[0].still_shown, "{}", proof.to_text());
+    assert_eq!(proof.blocking_failure(), None, "{}", proof.to_text());
+}
+
+#[test]
+fn a_proof_that_could_not_sweep_is_not_a_finding() {
+    let mut doc = marked(attachment_spec(b"PK\x03\x04 zipped"));
+    let (_, proof) = run(&mut doc);
+    assert!(!proof.passed(), "an unsweepable attachment fails the full proof");
+    assert_eq!(proof.blocking_failure(), None, "{}", proof.to_text());
+}
+
+#[test]
+fn apply_proven_keeps_a_clean_result() {
+    let mut doc = marked(Spec::default());
+    let before = crate::marks(&doc).len();
+    assert!(before > 0);
+    let report = apply_proven(&mut doc, None).unwrap();
+    assert!(report.marks > 0);
+    assert!(crate::marks(&doc).is_empty(), "the marks were applied");
+}
+
+#[test]
+fn apply_proven_with_no_marks_changes_nothing() {
+    let mut doc = open(build_with(CONTENT, Spec::default()));
+    let before = write_full(&doc, &SaveOptions::default()).unwrap();
+    assert!(matches!(apply_proven(&mut doc, None), Err(RedactError::NothingToApply)));
+    assert_eq!(write_full(&doc, &SaveOptions::default()).unwrap(), before);
+}
